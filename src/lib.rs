@@ -18,6 +18,7 @@ mod macros;
 #[cfg(feature = "malloc-size-of")]
 mod mallocsizeof;
 mod newrange;
+mod outlives;
 mod rawsmallvec;
 mod references;
 #[cfg(feature = "rkyv")]
@@ -27,6 +28,8 @@ mod serde;
 #[cfg(feature = "zerocopy")]
 mod zerocopy;
 
+#[cfg(any(feature = "internals", feature = "nightly"))]
+use add_syntax::prepend;
 #[rustfmt::ignore]
 use alloc::vec;
 #[cfg(feature = "arbitrary")]
@@ -65,8 +68,6 @@ use proptest::{
         Strategy
     }
 };
-#[cfg(any(feature = "internals", feature = "nightly"))]
-use smallvec_macro::syntax;
 #[cfg(feature = "std")]
 use std::io::{
     Result as IoResult,
@@ -141,9 +142,10 @@ pub use {
         splice::Splice
     }
 };
-#[cfg_attr(feature = "internals", syntax(pub))]
+#[cfg_attr(feature = "internals", prepend(pub))]
 use {
     locatedlength::LocatedLength,
+    outlives::Outlives,
     rawsmallvec::RawSmallVec
 };
 
@@ -1148,7 +1150,8 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
 
     #[track_caller]
     #[inline]
-    pub fn leak<'valid>(self) -> &'valid mut [Item] {
+    pub fn leak<'valid>(self) -> &'valid mut [Item]
+    where Heap: Outlives<'valid> {
         let (length, spilled) = self.length.parts();
         if !spilled {
             panic!(
@@ -1421,7 +1424,7 @@ impl<Heap: Allocator> Drop for DropDealloc<'_, Heap> {
     }
 }
 
-#[cfg_attr(feature = "nightly", syntax(unsafe))]
+#[cfg_attr(feature = "nightly", prepend(unsafe))]
 impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Heap: Allocator> Drop
     for SmallVec<Item, INLINE, Heap>
 {
@@ -1708,16 +1711,25 @@ impl<Item: Debug, const INLINE: usize, Heap: Allocator> Debug for SmallVec<Item,
 impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<Item, INLINE, Heap> {
     #[inline]
     fn zeroize(&mut self) {
-        // Wipe the spare capacity before `clear` resets the length to zero,
-        // otherwise it would cover the whole allocation and wipe the elements
-        // a second time.
-        self.spare_capacity_mut().zeroize();
-
-        // Zeroize the elements in place so nested allocations, such as a
-        // `String`'valid heap buffer, are wiped before they are dropped.
-        self.iter_mut().zeroize();
-
         self.clear();
+        // SAFETY: pointer is valid
+        unsafe {
+            self.as_mut_ptr()
+                .cast::<MaybeUninit<Item>>()
+                .cast_slice(self.capacity())
+                .as_mut_unchecked()
+                .zeroize();
+            if self.spilled() {
+                let heap = self.raw.heap;
+                self.raw
+                    .as_mut_ptr_inline()
+                    .cast::<[MaybeUninit<Item>; INLINE]>()
+                    .as_mut_unchecked()
+                    .zeroize();
+                // The inline buffer overlaps the heap pointer in the union.
+                self.raw.heap = heap;
+            }
+        }
     }
 }
 

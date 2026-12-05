@@ -28,9 +28,9 @@ debug = true
 strip = false
 
 [features]
-internals = ["dep:smallvec-macro"]
+internals = ["dep:add-syntax"]
 malloc-size-of = ["dep:malloc_size_of"]
-nightly = ["dep:smallvec-macro"]
+nightly = ["dep:add-syntax"]
 proptest = ["dep:proptest", "std"]
 rayon = ["dep:rayon", "std"]
 schemars = ["dep:schemars", "std"]
@@ -39,6 +39,7 @@ stable-deref = ["dep:stable_deref_trait"]
 std = []
 
 [dependencies]
+add-syntax = { version = "0.1", optional = true, default-features = false }
 arbitrary = { version = "1", optional = true, default-features = false }
 arrayvec = { version = "0.7", optional = true, default-features = false }
 borsh = { version = "1", optional = true, features = [
@@ -61,7 +62,6 @@ rkyv = { version = "0.8", optional = true, default-features = false, features = 
 ] }
 schemars = { version = "1", optional = true, default-features = false }
 serde_core = { version = "1", optional = true, default-features = false }
-smallvec-macro = { version = "0.0.1", optional = true, default-features = false }
 stable_deref_trait = { version = "1.2", optional = true, default-features = false }
 tinyvec = { version = "1.13", optional = true, default-features = false, features = [
   "alloc",
