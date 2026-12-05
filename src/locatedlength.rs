@@ -96,22 +96,12 @@ impl<Item> LocatedLength<Item> {
     /// On 64-bit targets, `self.len() + n` must not overflow and must not
     /// exceed `isize::MAX` for non-ZST `Item`, or `usize::MAX` for ZST `Item`.
     #[inline(always)]
-    pub const unsafe fn add(&mut self, n: usize) {
-        #[cfg(not(target_pointer_width = "64"))]
-        {
-            #[cold]
-            #[inline(never)]
-            const fn assert_failed() { panic!("smallvec length overflow") }
-            match self.len().checked_add(n) {
-                Some(value) => {
-                    if value > Self::MAX_LEN {
-                        assert_failed()
-                    }
-                }
-                None => assert_failed()
-            }
+    pub const unsafe fn add(&mut self, amount: usize) {
+        if const { size_of::<Item>() == 0 || cfg!(not(target_pointer_width = "64")) } {
+            self.0 = self.0.strict_add(amount << Self::SHIFT)
+        } else {
+            self.0 += amount << Self::SHIFT
         }
-        self.0 += n << Self::SHIFT;
     }
 
     /// # Safety

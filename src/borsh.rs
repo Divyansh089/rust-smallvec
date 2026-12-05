@@ -32,12 +32,21 @@ impl<Item: BorshSerialize, const INLINE: usize, Heap: Allocator> BorshSerialize
 {
     #[inline]
     fn serialize<Writer: Write>(&self, writer: &mut Writer) -> Serial<()> {
-        (self.len() as u64).serialize(writer)?;
-        for element in self {
-            element.serialize(writer)?;
-        }
-
-        Ok(())
+        TryInto::<u32>::try_into(self.len())
+            .map_err(|_| {
+                Error::new(
+                    ErrorKind::InvalidInput,
+                    "Input SmallVec exceeds maximum length of u32::MAX"
+                )
+            })
+            .map(|length| {
+                length.serialize(writer)?;
+                for element in self {
+                    element.serialize(writer)?;
+                }
+                Ok(())
+            })
+            .flatten()
     }
 }
 
@@ -45,8 +54,8 @@ impl<Item: BorshDeserialize, const INLINE: usize> BorshDeserialize
     for SmallVec<Item, INLINE, Global>
 {
     #[inline]
-    fn deserialize_reader<R: Read>(reader: &mut R) -> Serial<Self> {
-        let length = u64::deserialize_reader(reader)?;
+    fn deserialize_reader<Reader: Read>(reader: &mut Reader) -> Serial<Self> {
+        let length = u32::deserialize_reader(reader)?;
         repeat_with(|| Item::deserialize_reader(reader))
             .take(length.try_into().map_err(|_| Error::new(
                 ErrorKind::OutOfMemory,
@@ -72,8 +81,8 @@ impl<Item: BorshSchema, const INLINE: usize, Heap: Allocator> BorshSchema
         definitions.insert(
             declaration,
             Definition::Sequence {
-                length_width: 8,
-                length_range: 0..=u64::MAX,
+                length_width: 4,
+                length_range: 0..=u32::MAX as u64,
                 elements: Item::declaration()
             }
         );
