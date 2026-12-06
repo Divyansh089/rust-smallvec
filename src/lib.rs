@@ -12,6 +12,7 @@ mod borsh;
 mod comparisons;
 mod conversions;
 mod error;
+mod guards;
 mod iterators;
 mod locatedlength;
 mod macros;
@@ -130,6 +131,11 @@ use {
             from_raw_parts,
             from_raw_parts_mut
         }
+    },
+    guards::{
+        deallocate::DeallocateGuard,
+        drop::DropGuard,
+        retain::RetainGuard
     },
     newrange::NewRange
 };
@@ -650,7 +656,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
                         self.raw.as_mut_ptr_inline(),
                         length
                     );
-                    drop(DropDealloc {
+                    drop(DeallocateGuard {
                         pointer: pointer.cast(),
                         size_bytes: pointer.len() * size_of::<Item>(),
                         align: align_of::<Item>(),
@@ -999,43 +1005,6 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
             return;
         }
 
-        // Vec: [Kept, Kept, Hole, Hole, Hole, Hole, Unchecked, Unchecked]
-        //      |            ^- write                ^- read             |
-        //      |<-              original_len                          ->|
-        // Kept: Elements which predicate returns true on.
-        // Hole: Moved or dropped element slot.
-        // Unchecked: Unchecked valid elements.
-        //
-        // This drop guard will be invoked when predicate or `drop` of element
-        // panicked. It shifts unchecked elements to cover holes and
-        // `set_len` to the correct length. In cases when predicate and
-        // `drop` never panic, it will be optimized out.
-        struct Guard<'valid, Item, const INLINE: usize, Heap: Allocator> {
-            v: &'valid mut SmallVec<Item, INLINE, Heap>,
-            read: usize,
-            write: usize,
-            original_len: usize
-        }
-
-        impl<Item, const INLINE: usize, Heap: Allocator> Drop for Guard<'_, Item, INLINE, Heap> {
-            #[cold]
-            #[inline]
-            fn drop(&mut self) {
-                let remaining = self.original_len - self.read;
-                // SAFETY: Trailing unchecked items must be valid since we never
-                // touch them.
-                unsafe {
-                    let pointer = self.v.as_mut_ptr();
-                    copy(pointer.add(self.read), pointer.add(self.write), remaining);
-                }
-                // SAFETY: After filling holes, all items are in contiguous
-                // memory.
-                unsafe {
-                    self.v.set_len(self.write + remaining);
-                }
-            }
-        }
-
         let mut read = 0;
         loop {
             // SAFETY: read < original_len
@@ -1053,7 +1022,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
         // Critical section starts here and at least one element is going to be
         // removed. Advance `g.read` early to avoid double drop if
         // `drop_in_place` panicked.
-        let mut g = Guard {
+        let mut g = RetainGuard {
             v: self,
             read: read + 1,
             write: read,
@@ -1389,41 +1358,6 @@ impl<Item, const INLINE: usize, Heap: Allocator + Clone> SmallVec<Item, INLINE, 
     }
 }
 
-struct DropGuard<Item> {
-    pointer: *mut Item,
-    length: usize
-}
-impl<Item> Drop for DropGuard<Item> {
-    #[inline]
-    fn drop(&mut self) {
-        unsafe {
-            slice_from_raw_parts_mut(self.pointer, self.length).drop_in_place();
-        }
-    }
-}
-
-struct DropDealloc<'valid, Heap: Allocator> {
-    pointer: NonNull<u8>,
-    size_bytes: usize,
-    align: usize,
-    allocator: &'valid Heap
-}
-
-impl<Heap: Allocator> Drop for DropDealloc<'_, Heap> {
-    #[inline]
-    fn drop(&mut self) {
-        unsafe {
-            if self.size_bytes > 0 {
-                Allocator::deallocate(
-                    self.allocator,
-                    self.pointer,
-                    Layout::from_size_align_unchecked(self.size_bytes, self.align)
-                );
-            }
-        }
-    }
-}
-
 #[cfg_attr(feature = "nightly", prepend(unsafe))]
 impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Heap: Allocator> Drop
     for SmallVec<Item, INLINE, Heap>
@@ -1437,7 +1371,7 @@ impl<#[cfg_attr(feature = "nightly", may_dangle)] Item, const INLINE: usize, Hea
         unsafe {
             let _drop_dealloc = if spilled {
                 let capacity = self.raw.heap.len();
-                Some(DropDealloc {
+                Some(DeallocateGuard {
                     pointer: NonNull::new_unchecked(pointer as *mut u8),
                     size_bytes: capacity * size_of::<Item>(),
                     align: align_of::<Item>(),
@@ -1760,7 +1694,7 @@ where Item: Proptest + Debug
     #[inline]
     fn arbitrary_with(args: Self::Parameters) -> Self::Strategy {
         create_vec(Item::arbitrary(), args)
-            .prop_map(|v: std::vec::Vec<Item>| SmallVec::from_iter(v.into_iter()))
+            .prop_map(|v: std::vec::Vec<Item>| SmallVec::from_iter(v))
     }
 }
 

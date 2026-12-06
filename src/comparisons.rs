@@ -495,7 +495,6 @@ impl<Item: Comparable<Other>, Other, const INLINE: usize, Heap: Allocator>
         first
             .iter()
             .chain(second.iter())
-            .map(|item| item)
             .zip(key.iter())
             .map(|(item, key)| item.compare(key))
             .find(|&ordering| ordering != Ordering::Equal)

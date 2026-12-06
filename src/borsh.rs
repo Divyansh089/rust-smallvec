@@ -39,14 +39,13 @@ impl<Item: BorshSerialize, const INLINE: usize, Heap: Allocator> BorshSerialize
                     "Input SmallVec exceeds maximum length of u32::MAX"
                 )
             })
-            .map(|length| {
+            .and_then(|length| {
                 length.serialize(writer)?;
                 for element in self {
                     element.serialize(writer)?;
                 }
                 Ok(())
             })
-            .flatten()
     }
 }
 

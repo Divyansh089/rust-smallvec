@@ -6,8 +6,8 @@ use defmt::{
 };
 use {
     super::super::{
-        DropDealloc,
         SmallVec,
+        guards::deallocate::DeallocateGuard,
         locatedlength::LocatedLength,
         rawsmallvec::RawSmallVec
     },
@@ -164,7 +164,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> Drop for IntoIter<Item, INLINE,
             let pointer = self.raw.as_mut_ptr(spilled);
             let _drop_dealloc = if spilled {
                 let capacity = self.raw.heap.len();
-                Some(DropDealloc {
+                Some(DeallocateGuard {
                     pointer: NonNull::new_unchecked(pointer as *mut u8),
                     size_bytes: capacity * size_of::<Item>(),
                     align: align_of::<Item>(),

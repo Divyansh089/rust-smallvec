@@ -7,7 +7,8 @@ use defmt::{
 use {
     super::super::{
         SmallVec,
-        error::SmallVecError
+        error::SmallVecError,
+        guards::drain::DrainGuard
     },
     alloc::alloc::Global,
     core::{
@@ -87,30 +88,6 @@ impl<Item, const INLINE: usize, Heap: Allocator> ExactSizeIterator
 
 impl<Item, const INLINE: usize, Heap: Allocator> FusedIterator for Drain<'_, Item, INLINE, Heap> {}
 
-struct DropGuard<'guard, 'valid, Item, const INLINE: usize, Heap: Allocator>(
-    &'guard mut Drain<'valid, Item, INLINE, Heap>
-);
-impl<Item, const INLINE: usize, Heap: Allocator> Drop for DropGuard<'_, '_, Item, INLINE, Heap> {
-    #[inline]
-    fn drop(&mut self) {
-        if self.0.tail_len > 0 {
-            unsafe {
-                let source_vec = self.0.vec.as_mut();
-                // memmove back untouched tail, update to new length
-                let start = source_vec.len();
-                let tail = self.0.tail_start;
-                if tail != start {
-                    let pointer = source_vec.as_mut_ptr();
-                    let source = pointer.add(tail);
-                    let destination = pointer.add(start);
-                    copy(source, destination, self.0.tail_len);
-                }
-                source_vec.length.add(self.0.tail_len);
-            }
-        }
-    }
-}
-
 impl<'valid, Item: 'valid, const INLINE: usize, Heap: Allocator> Drop
     for Drain<'valid, Item, INLINE, Heap>
 {
@@ -138,7 +115,7 @@ impl<'valid, Item: 'valid, const INLINE: usize, Heap: Allocator> Drop
 
         // ensure elements are moved back into their appropriate places, even
         // when drop_in_place panics
-        let _guard = DropGuard(self);
+        let _guard = DrainGuard(self);
 
         if drop_len == 0 {
             return;
