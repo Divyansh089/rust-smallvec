@@ -1646,13 +1646,16 @@ impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<I
     #[inline]
     fn zeroize(&mut self) {
         self.clear();
-        // SAFETY: pointer is valid
+        // SAFETY: we create the uninitialized slice after dropping the elements
+        // to zero them out. if it was on the heap, we also zero the inline
+        // contents and rewrite the heap pointer
         unsafe {
-            self.as_mut_ptr()
-                .cast::<MaybeUninit<Item>>()
-                .cast_slice(self.capacity())
-                .as_mut_unchecked()
-                .zeroize();
+            slice_from_raw_parts_mut(
+                self.as_mut_ptr().cast::<MaybeUninit<Item>>(),
+                self.capacity()
+            )
+            .as_mut_unchecked()
+            .zeroize();
             if self.spilled() {
                 let heap = self.raw.heap;
                 self.raw
@@ -1660,7 +1663,6 @@ impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<I
                     .cast::<[MaybeUninit<Item>; INLINE]>()
                     .as_mut_unchecked()
                     .zeroize();
-                // The inline buffer overlaps the heap pointer in the union.
                 self.raw.heap = heap;
             }
         }
