@@ -106,8 +106,8 @@ name = "heapless"
 required-features = ["heapless"]
 
 [[test]]
-name = "maydangle"
-required-features = ["may-dangle"]
+name = "nightly"
+required-features = ["nightly"]
 
 [[test]]
 name = "parts"
