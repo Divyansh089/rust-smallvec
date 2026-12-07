@@ -1645,6 +1645,7 @@ impl<Item: Debug, const INLINE: usize, Heap: Allocator> Debug for SmallVec<Item,
 impl<Item: Zeroize, const INLINE: usize, Heap: Allocator> Zeroize for SmallVec<Item, INLINE, Heap> {
     #[inline]
     fn zeroize(&mut self) {
+        self.iter_mut().for_each(Zeroize::zeroize);
         self.clear();
         // SAFETY: we create the uninitialized slice after dropping the elements
         // to zero them out. if it was on the heap, we also zero the inline
