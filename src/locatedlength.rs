@@ -59,8 +59,6 @@ impl<Item> DeFormat for LocatedLength<Item> {
 
 #[allow(clippy::len_without_is_empty)]
 impl<Item> LocatedLength<Item> {
-    #[cfg(not(target_pointer_width = "64"))]
-    const MAX_LEN: usize = usize::MAX >> Self::SHIFT;
     const SHIFT: u32 = (size_of::<Item>() != 0) as u32;
     const TAG: usize = Self::SHIFT as usize;
 
