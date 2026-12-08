@@ -25,6 +25,8 @@ use {
     }
 };
 
+const MAX_PREALLOC_BYTES: usize = 1024 * 1024;
+
 impl<Item: Serialize, const INLINE: usize, Heap: Allocator> Serialize
     for SmallVec<Item, INLINE, Heap>
 {
@@ -65,7 +67,12 @@ impl<'de, Item: Deserialize<'de>, const INLINE: usize> Visitor<'de>
 
     #[inline]
     fn visit_seq<B: SeqAccess<'de>>(self, mut seq: B) -> Result<Self::Value, B::Error> {
-        let length = seq.size_hint().unwrap_or(0);
+        // hint comes from input, so is untrusted, cap it.
+        let length = match size_of::<Item>() {
+            0 => 0,
+            size => seq.size_hint().unwrap_or(0).min(MAX_PREALLOC_BYTES / size)
+        };
+
         let mut values = SmallVec::new();
         values.try_reserve(length).map_err(B::Error::custom)?;
 
