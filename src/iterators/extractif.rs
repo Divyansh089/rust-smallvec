@@ -14,7 +14,8 @@ use {
             Formatter,
             Result as Format
         },
-        ptr::copy_nonoverlapping
+        ptr::copy_nonoverlapping,
+        slice::from_raw_parts
     }
 };
 
@@ -47,9 +48,11 @@ where
     Item: Debug
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> Format {
-        f.debug_tuple("ExtractIf")
-            .field(&self.vec.as_ref())
-            .finish()
+        // SAFETY: `idx <= end <= old_len`, and `next` has not moved or read out
+        // the items in `idx..end`, so they are initialized and in bounds.
+        let unvisited =
+            unsafe { from_raw_parts(self.vec.as_ptr().add(self.idx), self.end - self.idx) };
+        f.debug_tuple("ExtractIf").field(&unvisited()).finish()
     }
 }
 
@@ -61,7 +64,12 @@ where
     Item: DeFormat
 {
     fn format(&self, fmt: DeFormatter<'_>) {
-        dewrite!(fmt, "ExtractIf({=[?]})", self.vec.as_ref());
+        // SAFETY: `idx <= end <= old_len`, and `next` has not moved or read out
+        // the items in `idx..end`, so they are initialized and in bounds.
+        let unvisited =
+            unsafe { from_raw_parts(self.vec.as_ptr().add(self.idx), self.end - self.idx) };
+
+        dewrite!(fmt, "ExtractIf({=[?]})", self.unvisited());
     }
 }
 
