@@ -106,12 +106,20 @@ name = "heapless"
 required-features = ["heapless"]
 
 [[test]]
+name = "mallocsizeof"
+required-features = ["malloc-size-of"]
+
+[[test]]
 name = "nightly"
 required-features = ["nightly"]
 
 [[test]]
 name = "parts"
 required-features = ["internals"]
+
+[[test]]
+name = "proptest_strategy"
+required-features = ["proptest"]
 
 [[test]]
 name = "rayon"
