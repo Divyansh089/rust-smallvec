@@ -231,9 +231,9 @@ impl Counting {
         match state.live.get(&ptr.as_ptr().addr()).copied() {
             Some(layout) => {
                 if layout != given {
-                    state
-                        .mismatches
-                        .push(format!("{op}: allocated with {layout:?}, called with {given:?}"));
+                    state.mismatches.push(format!(
+                        "{op}: allocated with {layout:?}, called with {given:?}"
+                    ));
                 }
                 Some(layout)
             }
