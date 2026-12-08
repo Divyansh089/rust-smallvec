@@ -490,6 +490,7 @@ impl<Item, const INLINE: usize, Heap: Allocator> SmallVec<Item, INLINE, Heap> {
     /// assert_eq!(ones.len(), 3);
     /// ```
     #[inline]
+    #[track_caller]
     pub fn extract_if<F, R>(&mut self, range: R, filter: F) -> ExtractIf<'_, Item, INLINE, F, Heap>
     where
         F: FnMut(&mut Item) -> bool,

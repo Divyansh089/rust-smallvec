@@ -1234,6 +1234,7 @@ fn panics_point_to_caller() {
     assert_panics_here!(v.drain(2..10));
     assert_panics_here!(v.drain(..=usize::MAX));
     assert_panics_here!(v.splice(2..10, [0]));
+    assert_panics_here!(v.extract_if(2..10, |_| true));
     assert_panics_here!(v.reserve(usize::MAX));
     assert_panics_here!(v.reserve_exact(usize::MAX));
     assert_panics_here!(v.grow(usize::MAX));

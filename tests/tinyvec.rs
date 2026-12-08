@@ -41,9 +41,12 @@ fn from_heap_tinyvec_adopts_or_repacks() {
     // A heap source that cannot fit inline adopts its buffer without copying.
     let tiny: TinyVec<[i32; 2]> = [1, 2, 3, 4, 5].into_iter().collect();
     assert!(tiny.is_heap());
+    let (pointer, capacity) = (tiny.as_ptr(), tiny.capacity());
     let small: SmallVec<i32, 4> = tiny.into();
     assert!(small.spilled());
     assert_eq!(&small[..], &[1, 2, 3, 4, 5]);
+    assert_eq!(small.as_ptr(), pointer, "the buffer is adopted, not copied");
+    assert_eq!(small.capacity(), capacity);
 
     // A heap source that fits inline is repacked into the stack buffer.
     let mut tiny: TinyVec<[i32; 2]> = [1, 2, 3].into_iter().collect();

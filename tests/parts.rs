@@ -1,7 +1,14 @@
 use {
-    smallvec::SmallVec,
+    smallvec::{
+        LocatedLength,
+        SmallVec
+    },
     std::{
         alloc::Global,
+        panic::{
+            AssertUnwindSafe,
+            catch_unwind
+        },
         rc::Rc
     }
 };
@@ -112,4 +119,67 @@ fn round_trip_with_allocator() {
         assert_eq!(rebuilt.len(), len);
         assert_eq!(rebuilt[0], "0");
     }
+}
+
+#[test]
+fn located_length_round_trips_at_the_maximum() {
+    for spilled in [false, true] {
+        let length = LocatedLength::<u8>::new(isize::MAX as usize, spilled);
+        assert_eq!(length.len(), isize::MAX as usize);
+        assert_eq!(length.is_spilled(), spilled);
+        assert_eq!(length.parts(), (isize::MAX as usize, spilled));
+    }
+}
+
+#[test]
+fn located_length_zst_stores_the_full_width_length() {
+    let length = LocatedLength::<()>::new(usize::MAX, false);
+    assert_eq!(length.len(), usize::MAX);
+    assert!(!length.is_spilled());
+}
+
+#[test]
+fn located_length_set_location_keeps_the_length() {
+    let mut length = LocatedLength::<u32>::new(5, false);
+    length.set_location::<true>();
+    assert_eq!(length.parts(), (5, true));
+    length.set_location::<false>();
+    assert_eq!(length.parts(), (5, false));
+
+    // ZSTs have no tag: the location never changes.
+    let mut length = LocatedLength::<()>::new(7, false);
+    length.set_location::<true>();
+    assert_eq!(length.parts(), (7, false));
+}
+
+#[test]
+fn located_length_add_and_sub() {
+    let mut length = LocatedLength::<u64>::new(3, true);
+    // SAFETY: 3 + 4 is far below `isize::MAX`, and 4 <= 7.
+    unsafe {
+        length.add(4);
+        assert_eq!(length.parts(), (7, true));
+        length.sub(4);
+    }
+    assert_eq!(length.parts(), (3, true));
+}
+
+#[test]
+fn located_length_add_panics_instead_of_wrapping_for_zsts() {
+    let mut length = LocatedLength::<()>::new(usize::MAX, false);
+    // SAFETY: deliberately violates the contract's range to see it panic
+    // rather than wrap; `strict_add` is what guarantees that.
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe { length.add(1) }));
+    assert!(result.is_err());
+}
+
+// On 32-bit targets `add` also uses `strict_add` for non-ZSTs. This only runs
+// in the 32-bit CI job.
+#[cfg(not(target_pointer_width = "64"))]
+#[test]
+fn located_length_add_panics_instead_of_wrapping_on_32_bit() {
+    let mut length = LocatedLength::<u8>::new(isize::MAX as usize, false);
+    // SAFETY: see above.
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe { length.add(1) }));
+    assert!(result.is_err());
 }
