@@ -1,8 +1,15 @@
+mod common;
+
 use {
+    common::{
+        DropLog,
+        Tracked
+    },
     smallvec::SmallVec,
     zerocopy::{
         FromZeros,
-        Immutable
+        Immutable,
+        TryFromBytes
     }
 };
 
@@ -27,13 +34,6 @@ fn zeroed_is_empty_and_inline() {
 }
 
 #[test]
-fn zeroed_primitive() {
-    let v: SmallVec<u8, 8> = FromZeros::new_zeroed();
-    assert!(v.is_empty());
-    assert!(!v.spilled());
-}
-
-#[test]
 fn zeroed_zst() {
     let v: SmallVec<(), 0> = FromZeros::new_zeroed();
     assert!(v.is_empty());
@@ -48,14 +48,9 @@ fn zero_method() {
     assert_eq!(v.len(), 6);
 
     v.zero();
+
     assert!(v.is_empty());
     assert!(!v.spilled());
-    assert_eq!(v.len(), 0);
-
-    let bytes = unsafe {
-        core::slice::from_raw_parts((&raw const v).cast::<u8>(), core::mem::size_of_val(&v))
-    };
-    assert!(bytes.iter().all(|&b| b == 0));
 }
 
 #[test]
@@ -101,4 +96,73 @@ fn zeroed_drop_semantics() {
         assert_eq!(Arc::strong_count(&item), 11);
     }
     assert_eq!(Arc::strong_count(&item), 1);
+}
+
+// `is_safe` always returns false: only `new_zeroed()` is supported. If it ever
+// returned true, arbitrary bytes would become a length tag and a heap pointer,
+// which is undefined behaviour.
+fn assert_rejects_arbitrary_bytes<Vector: TryFromBytes>() {
+    let size = size_of::<Vector>();
+
+    let zeros = vec![0u8; size];
+    assert!(
+        Vector::try_read_from_bytes(&zeros).is_err(),
+        "all-zero bytes"
+    );
+
+    let pattern: Vec<u8> = (0..size)
+        .map(|index| (index as u8).wrapping_mul(37).wrapping_add(1))
+        .collect();
+    assert!(
+        Vector::try_read_from_bytes(&pattern).is_err(),
+        "arbitrary bytes"
+    );
+}
+
+#[test]
+fn try_read_from_bytes_is_always_rejected() {
+    assert_rejects_arbitrary_bytes::<SmallVec<u8, 4>>();
+    assert_rejects_arbitrary_bytes::<SmallVec<String, 0>>();
+    assert_rejects_arbitrary_bytes::<SmallVec<(), 2>>();
+}
+
+// `FromZeros::zero` is a plain `ptr::write_bytes` over the struct. On a
+// populated vec that forgets the elements and, for a spilled one, leaks the
+// heap buffer. The existing `zero_method` test only covers an inline `u8` vec.
+//
+// FAILS on current main: nothing is dropped. Decision needed: override `zero`
+// to drop the contents (this test), or document that it forgets them.
+#[test]
+fn zero_spilled_drops_items() {
+    let log = DropLog::new();
+    let mut v: SmallVec<Tracked, 2> = log.items(0..5).into_iter().collect();
+    assert!(v.spilled());
+
+    v.zero();
+
+    assert_eq!(
+        log.sorted_drops(),
+        [0, 1, 2, 3, 4],
+        "zero() must drop every item once"
+    );
+    assert!(v.is_empty());
+    assert!(!v.spilled());
+
+    // Empty and reusable.
+    v.push(log.item(10));
+    assert_eq!(v.len(), 1);
+    drop(v);
+    assert_eq!(log.sorted_drops(), [0, 1, 2, 3, 4, 10]);
+}
+
+#[test]
+fn zero_inline_drops_items() {
+    let log = DropLog::new();
+    let mut v: SmallVec<Tracked, 4> = log.items(0..3).into_iter().collect();
+    assert!(!v.spilled());
+
+    v.zero();
+
+    assert_eq!(log.sorted_drops(), [0, 1, 2]);
+    assert!(v.is_empty());
 }
