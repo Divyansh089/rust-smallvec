@@ -122,12 +122,23 @@ impl<Item, const INLINE: usize> RawSmallVec<Item, INLINE> {
         }
     }
 
+    /// Allocates or reallocates the heap buffer to hole `new_capacity`
+    /// elements.
+    ///
+    /// After returning `Ok(())`, `self.heap` is the active member, so the
+    /// caller must mark `length` as spilled.
+    ///
     /// # Safety
     ///
-    /// `new_capacity` must be non zero, and greater or equal to the length.
-    /// Item must not be a ZST.
-    ///
-    /// the allocator must be the same one the data was allocated with
+    /// - `new_capacity` must be non zero, and greater or equal to the length.
+    /// - Item must not be a ZST.
+    /// - `length.is_spilled()` must be `true` if and only if `self.heap` is the
+    ///   active member.
+    /// - If `length.is_spilled()` is `false`, `length.len()` must be less than
+    ///   or equal to `INLINE`.
+    /// - If `length.is_spilled()` is `true`, `self.heap` must denote a block of
+    ///   memory currently allocated via `allocator` that fits
+    ///   `Layout::array::<Item>(self.heap.len())`.
     #[inline]
     pub unsafe fn try_grow_raw<Heap: Allocator>(
         &mut self,
