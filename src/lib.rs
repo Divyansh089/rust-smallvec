@@ -1330,15 +1330,6 @@ impl<Item, const INLINE: usize, Heap: Allocator + Clone> SmallVec<Item, INLINE, 
     /// # Panics
     ///
     /// Panics if `at > length`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// let mut vec = vec![1, 2, 3];
-    /// let vec2 = vec.split_off(1);
-    /// assert_eq!(vec, [1]);
-    /// assert_eq!(vec2, [2, 3]);
-    /// ```
     #[inline]
     #[track_caller]
     pub fn split_off(&mut self, at: usize) -> Self {
